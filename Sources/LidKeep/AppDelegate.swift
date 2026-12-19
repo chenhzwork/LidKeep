@@ -147,6 +147,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
 
         // Safety Guardrails
+        let plugInItem = NSMenuItem(
+            title: "接入电源时自动开启",
+            action: #selector(toggleAutoEnableOnPlugIn),
+            keyEquivalent: ""
+        )
+        plugInItem.target = self
+        plugInItem.state = prefs.autoEnableOnPlugIn ? .on : .off
+        menu.addItem(plugInItem)
+
         let unplugItem = NSMenuItem(
             title: "拔掉电源时自动关闭",
             action: #selector(toggleAutoDisableOnUnplug),
@@ -222,6 +231,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard let self = self, !success else { return }
             self.handleCommandError(error)
         }
+    }
+
+    @objc private func toggleAutoEnableOnPlugIn() {
+        Preferences.shared.autoEnableOnPlugIn.toggle()
     }
 
     @objc private func toggleAutoDisableOnUnplug() {

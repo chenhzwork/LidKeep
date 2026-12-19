@@ -25,7 +25,7 @@ final class PowerManager {
     private var lidCloseWatchDeadline: Date?
     private var wakeObserver: NSObjectProtocol?
     private var isToggling: Bool = false
-    private var isAutoDisabling: Bool = false
+    private var isAutoTransitioning: Bool = false
     private let commandQueue = DispatchQueue(label: "com.lidkeep.app.command", qos: .userInitiated)
 
     private init() {
@@ -180,17 +180,58 @@ final class PowerManager {
             onStateChanged?()
         }
 
-        guard evaluateGuardrails, isSleepDisabled, !isAutoDisabling, !isToggling else {
+        guard evaluateGuardrails, !isAutoTransitioning, !isToggling else {
             return
         }
 
-        // 1. Auto-disable on AC -> Battery transition only (does not block manual battery-mode enable)
+        // Case A: Auto-enable on Battery -> AC transition (recovers cleanly after multi-port charger PD renegotiation)
+        if Preferences.shared.autoEnableOnPlugIn,
+           previousTrackedAC == false,
+           isOnAC,
+           !isSleepDisabled {
+            isAutoTransitioning = true
+            setSleepDisabled(true) { [weak self] success, _ in
+                self?.isAutoTransitioning = false
+                if success {
+                    NotificationManager.shared.send(
+                        title: "已自动开启合盖防休眠",
+                        body: "检测到已接入电源，已自动开启合盖灭屏不断网。"
+                    )
+                }
+            }
+            return
+        }
+
+        guard isSleepDisabled else {
+            return
+        }
+
+        // Case B: Auto-disable on AC -> Battery transition only (does not block manual battery-mode enable)
         if Preferences.shared.autoDisableOnUnplug,
            previousTrackedAC == true,
            !isOnAC {
-            isAutoDisabling = true
+            isAutoTransitioning = true
             setSleepDisabled(false) { [weak self] success, _ in
-                self?.isAutoDisabling = false
+                guard let self = self else { return }
+                let recheckAC = self.readPowerInfo().onAC
+                self.isOnAC = recheckAC
+                self.wasOnAC = recheckAC
+
+                // PD handshake race guard: if AC came right back during pmset call, immediately re-enable
+                if recheckAC, Preferences.shared.autoEnableOnPlugIn, !self.isSleepDisabled {
+                    self.setSleepDisabled(true) { [weak self] reenableSuccess, _ in
+                        self?.isAutoTransitioning = false
+                        if reenableSuccess {
+                            NotificationManager.shared.send(
+                                title: "已自动开启合盖防休眠",
+                                body: "检测到电源重新接入，已恢复合盖灭屏不断网。"
+                            )
+                        }
+                    }
+                    return
+                }
+
+                self.isAutoTransitioning = false
                 if success {
                     NotificationManager.shared.send(
                         title: "已自动恢复合盖休眠",
@@ -201,15 +242,15 @@ final class PowerManager {
             return
         }
 
-        // 2. Low-battery guardrail
+        // Case C: Low-battery guardrail
         let threshold = Preferences.shared.lowBatteryThreshold
         if Preferences.shared.autoDisableOnLowBattery,
            !isOnAC,
            let level = batteryLevel,
            level <= threshold {
-            isAutoDisabling = true
+            isAutoTransitioning = true
             setSleepDisabled(false) { [weak self] success, _ in
-                self?.isAutoDisabling = false
+                self?.isAutoTransitioning = false
                 if success {
                     NotificationManager.shared.send(
                         title: "低电量自动保护",

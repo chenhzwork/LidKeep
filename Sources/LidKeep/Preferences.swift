@@ -6,6 +6,7 @@ final class Preferences {
     private let defaults = UserDefaults.standard
 
     private enum Keys {
+        static let autoEnableOnPlugIn = "autoEnableOnPlugIn"
         static let autoDisableOnUnplug = "autoDisableOnUnplug"
         static let autoDisableOnLowBattery = "autoDisableOnLowBattery"
         static let lowBatteryThreshold = "lowBatteryThreshold"
@@ -14,11 +15,17 @@ final class Preferences {
 
     private init() {
         defaults.register(defaults: [
+            Keys.autoEnableOnPlugIn: true,
             Keys.autoDisableOnUnplug: true,
             Keys.autoDisableOnLowBattery: true,
             Keys.lowBatteryThreshold: 20,
             Keys.restoreOnQuit: true
         ])
+    }
+
+    var autoEnableOnPlugIn: Bool {
+        get { defaults.bool(forKey: Keys.autoEnableOnPlugIn) }
+        set { defaults.set(newValue, forKey: Keys.autoEnableOnPlugIn) }
     }
 
     var autoDisableOnUnplug: Bool {
