@@ -165,6 +165,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         unplugItem.state = prefs.autoDisableOnUnplug ? .on : .off
         menu.addItem(unplugItem)
 
+        let lidSleepDisplayItem = NSMenuItem(
+            title: "合盖时自动立即灭屏",
+            action: #selector(toggleAutoSleepDisplayOnLidClose),
+            keyEquivalent: ""
+        )
+        lidSleepDisplayItem.target = self
+        lidSleepDisplayItem.state = prefs.autoSleepDisplayOnLidClose ? .on : .off
+        menu.addItem(lidSleepDisplayItem)
+
         let lowBattItem = NSMenuItem(
             title: "电量低于 \(prefs.lowBatteryThreshold)% 自动保护",
             action: #selector(toggleAutoDisableOnLowBattery),
@@ -239,6 +248,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func toggleAutoDisableOnUnplug() {
         Preferences.shared.autoDisableOnUnplug.toggle()
+    }
+
+    @objc private func toggleAutoSleepDisplayOnLidClose() {
+        Preferences.shared.autoSleepDisplayOnLidClose.toggle()
     }
 
     @objc private func toggleAutoDisableOnLowBattery() {

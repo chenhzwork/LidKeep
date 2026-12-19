@@ -8,6 +8,7 @@ final class Preferences {
     private enum Keys {
         static let autoEnableOnPlugIn = "autoEnableOnPlugIn"
         static let autoDisableOnUnplug = "autoDisableOnUnplug"
+        static let autoSleepDisplayOnLidClose = "autoSleepDisplayOnLidClose"
         static let autoDisableOnLowBattery = "autoDisableOnLowBattery"
         static let lowBatteryThreshold = "lowBatteryThreshold"
         static let restoreOnQuit = "restoreOnQuit"
@@ -17,6 +18,7 @@ final class Preferences {
         defaults.register(defaults: [
             Keys.autoEnableOnPlugIn: true,
             Keys.autoDisableOnUnplug: true,
+            Keys.autoSleepDisplayOnLidClose: true,
             Keys.autoDisableOnLowBattery: true,
             Keys.lowBatteryThreshold: 20,
             Keys.restoreOnQuit: true
@@ -26,6 +28,11 @@ final class Preferences {
     var autoEnableOnPlugIn: Bool {
         get { defaults.bool(forKey: Keys.autoEnableOnPlugIn) }
         set { defaults.set(newValue, forKey: Keys.autoEnableOnPlugIn) }
+    }
+
+    var autoSleepDisplayOnLidClose: Bool {
+        get { defaults.bool(forKey: Keys.autoSleepDisplayOnLidClose) }
+        set { defaults.set(newValue, forKey: Keys.autoSleepDisplayOnLidClose) }
     }
 
     var autoDisableOnUnplug: Bool {

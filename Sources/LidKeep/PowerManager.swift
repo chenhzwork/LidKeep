@@ -19,7 +19,10 @@ final class PowerManager {
     var onStateChanged: (() -> Void)?
 
     private var wasOnAC: Bool?
+    private var wasLidClosed: Bool?
     private var powerSourceRunLoopSource: CFRunLoopSource?
+    private var rootDomainNotifyPort: IONotificationPortRef?
+    private var rootDomainNotifier: io_object_t = IO_OBJECT_NULL
     private var pollTimer: Timer?
     private var lidCloseWatchTimer: Timer?
     private var lidCloseWatchDeadline: Date?
@@ -34,6 +37,7 @@ final class PowerManager {
 
     func startMonitoring() {
         registerPowerSourceNotifications()
+        registerRootDomainNotifications()
         startPollingTimer()
         registerWakeNotification()
         refreshState(evaluateGuardrails: false)
@@ -43,6 +47,17 @@ final class PowerManager {
         if let source = powerSourceRunLoopSource {
             CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
             powerSourceRunLoopSource = nil
+        }
+        if rootDomainNotifier != IO_OBJECT_NULL {
+            IOObjectRelease(rootDomainNotifier)
+            rootDomainNotifier = IO_OBJECT_NULL
+        }
+        if let notifyPort = rootDomainNotifyPort {
+            if let source = IONotificationPortGetRunLoopSource(notifyPort)?.takeUnretainedValue() {
+                CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
+            }
+            IONotificationPortDestroy(notifyPort)
+            rootDomainNotifyPort = nil
         }
         pollTimer?.invalidate()
         pollTimer = nil
@@ -72,6 +87,45 @@ final class PowerManager {
             let source = unmanagedSource.takeRetainedValue()
             powerSourceRunLoopSource = source
             CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        }
+    }
+
+    private func registerRootDomainNotifications() {
+        guard rootDomainNotifyPort == nil else { return }
+        let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPMrootDomain"))
+        guard service != IO_OBJECT_NULL else { return }
+        defer { IOObjectRelease(service) }
+
+        guard let notifyPort = IONotificationPortCreate(kIOMainPortDefault) else { return }
+        if let runLoopSource = IONotificationPortGetRunLoopSource(notifyPort)?.takeUnretainedValue() {
+            CFRunLoopAddSource(CFRunLoopGetMain(), runLoopSource, .commonModes)
+        }
+
+        let context = Unmanaged.passUnretained(self).toOpaque()
+        var notifier: io_object_t = IO_OBJECT_NULL
+        let kr = IOServiceAddInterestNotification(
+            notifyPort,
+            service,
+            kIOGeneralInterest,
+            { ctx, _, _, _ in
+                guard let ctx = ctx else { return }
+                let manager = Unmanaged<PowerManager>.fromOpaque(ctx).takeUnretainedValue()
+                DispatchQueue.main.async {
+                    manager.refreshState(evaluateGuardrails: true)
+                }
+            },
+            context,
+            &notifier
+        )
+
+        if kr == KERN_SUCCESS {
+            rootDomainNotifyPort = notifyPort
+            rootDomainNotifier = notifier
+        } else {
+            if let runLoopSource = IONotificationPortGetRunLoopSource(notifyPort)?.takeUnretainedValue() {
+                CFRunLoopRemoveSource(CFRunLoopGetMain(), runLoopSource, .commonModes)
+            }
+            IONotificationPortDestroy(notifyPort)
         }
     }
 
@@ -159,11 +213,13 @@ final class PowerManager {
         let power = readPowerInfo()
 
         let previousTrackedAC = wasOnAC
+        let previousTrackedLidClosed = wasLidClosed
         isSleepDisabled = newSleepDisabled
         isLidClosed = newLidClosed
         isOnAC = power.onAC
         batteryLevel = power.batteryPercent
         wasOnAC = power.onAC
+        wasLidClosed = newLidClosed
 
         if isSleepDisabled && enabledSince == nil {
             enabledSince = Date()
@@ -178,6 +234,22 @@ final class PowerManager {
 
         if changed {
             onStateChanged?()
+        }
+
+        // Immediately turn off the display when the lid transitions from open to closed
+        if evaluateGuardrails,
+           Preferences.shared.autoSleepDisplayOnLidClose,
+           previousTrackedLidClosed == false,
+           isLidClosed,
+           isSleepDisabled,
+           lidCloseWatchTimer == nil {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+                guard let self = self,
+                      self.isLidClosed,
+                      self.isSleepDisabled,
+                      Preferences.shared.autoSleepDisplayOnLidClose else { return }
+                self.sleepDisplayNow()
+            }
         }
 
         guard evaluateGuardrails, !isAutoTransitioning, !isToggling else {
