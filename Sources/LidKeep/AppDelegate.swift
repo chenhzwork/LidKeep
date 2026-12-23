@@ -3,6 +3,7 @@ import AppKit
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
     private var appearanceObservation: NSKeyValueObservation?
+    private var lastIconState: (isOn: Bool, isOnAC: Bool, appearance: NSAppearance.Name)?
     private var installScriptPath: String {
         Bundle.main.path(forResource: "install_sudoers", ofType: "sh")
             ?? "/Applications/LidKeep.app/Contents/Resources/install_sudoers.sh"
@@ -17,6 +18,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             button.target = self
             button.action = #selector(statusItemClicked(_:))
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+            button.toolTip = nil
+            button.removeAllToolTips()
             appearanceObservation = button.observe(\.effectiveAppearance, options: [.new]) { [weak self] _, _ in
                 DispatchQueue.main.async {
                     self?.updateStatusIcon()
@@ -44,23 +47,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func updateStatusIcon() {
         guard let button = statusItem.button else { return }
         let pm = PowerManager.shared
+        let appearance = button.effectiveAppearance
+        let currentState = (isOn: pm.isSleepDisabled, isOnAC: pm.isOnAC, appearance: appearance.name)
+        if let last = lastIconState,
+           last.isOn == currentState.isOn,
+           last.isOnAC == currentState.isOnAC,
+           last.appearance == currentState.appearance {
+            return
+        }
+        lastIconState = currentState
         button.image = StatusIconRenderer.makeIcon(
             isOn: pm.isSleepDisabled,
             isOnAC: pm.isOnAC,
-            appearance: button.effectiveAppearance
+            appearance: appearance
         )
-        button.toolTip = buildTooltip()
-    }
-
-    private func buildTooltip() -> String {
-        let pm = PowerManager.shared
-        let powerText = pm.isOnAC ? "已插电" : "电池供电"
-        let batterySuffix = pm.batteryLevel.map { " \($0)%" } ?? ""
-        if pm.isSleepDisabled {
-            let mode = pm.isOnAC ? "合盖不断网已开启" : "合盖不断网已开启（纯电池模式）"
-            return "LidKeep：\(mode)\n\(powerText)\(batterySuffix)\n左键关闭 · 右键打开菜单"
-        }
-        return "LidKeep：合盖休眠正常\n\(powerText)\(batterySuffix)\n左键开启 · 右键打开菜单"
     }
 
     // MARK: - Click Handling
